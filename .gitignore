@@ -1,0 +1,24 @@
+# --- 1. CHẶN MÔI TRƯỜNG ẢO TẠI GỐC (QUAN TRỌNG) ---
+Lib/
+Scripts/
+include/
+pyvenv.cfg
+
+# --- 2. CHẶN RÁC BACKEND & FRONTEND ---
+# Chặn venv nếu nằm trong folder backend
+backend/venv/
+backend/env/
+# Chặn thư viện nodejs
+node_modules/
+frontend_web/node_modules/
+
+# --- 3. CHẶN FILE RÁC HỆ THỐNG/PYTHON ---
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+.vscode/
+.idea/
+
+# --- 4. BẢO MẬT ---
+.env
