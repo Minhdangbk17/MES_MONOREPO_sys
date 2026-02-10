@@ -3,9 +3,6 @@ from datetime import timedelta
 from uuid import uuid4
 from typing import Dict, Any
 
-# --- Import thư viện JWT (sử dụng python-jose để đồng bộ) ---
-from jose import jwt, JWTError 
-
 from fastapi import HTTPException, status
 from sqlalchemy import select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core import security
 from app.core.config import settings
-from app.modules.users.models import User
+from app.modules.users.models import User, Role
 from app.modules.auth.models import RefreshToken
 
 class AuthService:
@@ -26,7 +23,7 @@ class AuthService:
         """
         # 1. Tìm user kèm roles để đưa vào claim token
         query = select(User).options(
-            selectinload(User.roles)
+            selectinload(User.roles).selectinload(Role.permissions)
         ).where(User.username == username)
         
         result = await self.db.execute(query)
@@ -86,16 +83,7 @@ class AuthService:
         family_id = uuid4()
         
         # [FIX CRITICAL 1] Nhúng token_version và roles vào Access Token.
-        # Điều này giúp security.py verify thành công và không trả về 401.
-        current_version = getattr(user, "token_version", 0)
-        
-        access_token = security.create_access_token(
-            subject=user.id, 
-            data={
-                "roles": [r.name for r in user.roles],
-                "version": current_version 
-            } 
-        )
+        access_token = self._create_access_token(user)
         
         # Tạo Refresh Token (Opaque String)
         refresh_token_raw = security.generate_random_token_string() 
@@ -172,15 +160,7 @@ class AuthService:
              raise HTTPException(status_code=401, detail="User not found")
 
         # [FIX] Tạo Access Token mới chứa version và roles
-        current_version = getattr(user, "token_version", 0)
-        
-        new_access_token = security.create_access_token(
-            subject=user.id,
-            data={
-                "roles": [r.name for r in user.roles],
-                "version": current_version
-            }
-        )
+        new_access_token = self._create_access_token(user)
         
         # Tạo Refresh Token mới (New Child)
         new_refresh_token_raw = security.generate_random_token_string()
@@ -215,3 +195,14 @@ class AuthService:
         )
         await self.db.execute(statement)
         await self.db.commit()
+
+    def _create_access_token(self, user: User) -> str:
+        """Helper tạo Access Token chuẩn hóa."""
+        current_version = getattr(user, "token_version", 0)
+        return security.create_access_token(
+            subject=user.id,
+            data={
+                "roles": [r.name for r in user.roles],
+                "version": current_version
+            }
+        )

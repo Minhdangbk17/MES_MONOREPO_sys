@@ -1,4 +1,5 @@
 # main.py
+import logging
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,28 +18,44 @@ from app.core.exceptions import (
 )
 # Import Root Router
 from app.api.root_router import api_router 
-# Import Roles Router
+# Import Roles & Auth Router
 from app.modules.users.api import roles_router, auth_router
 # Import Listener for Audit Log
 from app.modules.audit_listener import setup_audit_listener
+# Import Socket Manager (Hệ thần kinh)
+from app.core.socket_manager import manager
+
+# Setup Logging chuẩn
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("mes.core")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
     Manages application lifecycle:
     1. Initialize Audit Log listeners.
-    2. Connection management.
+    2. Connection management (Redis, Database).
     """
+    # 1. STARTUP
+    logger.info("🚀 [STARTUP] Initializing MES System...")
+    
     # Initialize Audit Log: Tracks DB changes automatically
     setup_audit_listener(engine)
+    logger.info("✅ [Audit Log] Listener activated.")
     
-    print("✅ [Database] System connected successfully!")
-    print("🚀 [Audit Log] Listener activated.")
-    print(f"🚀 [MES System] Backend ready at {settings.BACKEND_HOST}:{settings.BACKEND_PORT}")
+    # KẾT NỐI HỆ THẦN KINH (Redis Pub/Sub)
+    # Đây là bước quan trọng để SocketManager bắt đầu lắng nghe sự kiện từ BOMService
+    await manager.connect_redis()
+    logger.info("👂 [SOCKET] Connected to Nervous System (Redis Pub/Sub).")
+    
+    logger.info(f"🚀 [MES System] Backend ready at {settings.BACKEND_HOST}:{settings.BACKEND_PORT}")
     
     yield 
     
-    print("🛑 [MES System] Closing connections and shutting down...")
+    # 2. SHUTDOWN
+    logger.info("🛑 [SHUTDOWN] Closing connections...")
+    await manager.close_redis()
+    logger.info("✅ [SHUTDOWN] Cleanup complete.")
 
 # Initialize FastAPI App
 app = FastAPI(

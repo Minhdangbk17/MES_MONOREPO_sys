@@ -9,12 +9,13 @@ import {
   LogOut,
   ChevronLeft,
   ChevronRight,
-  Factory
+  Factory,
+  PenTool // <--- Icon cho module Thiết kế
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'; // Cần cài tooltip nếu muốn đẹp
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 // Định nghĩa cấu trúc Menu
 interface MenuItem {
@@ -37,6 +38,18 @@ const MENU_ITEMS: MenuItem[] = [
     permission: 'users:view' 
   },
   { 
+    title: 'Thiết kế sản xuất',  // <--- Module mới
+    path: '/production-designs', 
+    icon: PenTool, 
+    permission: 'design:view' 
+  },
+  { 
+    title: 'Kế hoạch sản xuất',
+    path: '/production',
+    icon: Factory,
+    permission: 'production:view'
+  },
+  { 
     title: 'Phân quyền (RBAC)', 
     path: '/rbac', 
     icon: ShieldCheck, 
@@ -47,13 +60,6 @@ const MENU_ITEMS: MenuItem[] = [
     path: '/audit-logs', 
     icon: History, 
     permission: 'sys:admin_access' 
-  },
-  // Ví dụ các module khác
-  {
-    title: 'Kế hoạch sản xuất',
-    path: '/production',
-    icon: Factory,
-    permission: 'production:view'
   }
 ];
 

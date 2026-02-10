@@ -1,87 +1,69 @@
 import { create } from 'zustand';
-import { AxiosError } from 'axios';
-import axiosClient from '../core/api/axiosClient';
-import { 
-  User, 
-  LoginCredentials, 
-  LoginResponse, 
-  UserPreferences 
-} from '../types/auth';
-import { ApiErrorResponse } from '../types/api';
+import axios from 'axios'; // <--- DÙNG AXIOS GỐC, KHÔNG DÙNG AXIOSCLIENT
+import axiosClient from '@/core/api/axiosClient'; // Vẫn dùng cái này cho các hàm khác (fetchMe)
+import { User, LoginResponse } from '@/types/auth'; // Hoặc đường dẫn type của bạn
 
-// 1. Định nghĩa Interface cho State & Actions
 interface AuthState {
-  // State
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  permissions: string[]; // Danh sách quyền đã làm phẳng (vd: ['users:view', 'users:edit'])
-  
-  // Actions
-  login: (credentials: LoginCredentials) => Promise<{ 
-    success: boolean; 
-    message?: string; 
-    locked_until?: string 
-  }>;
+  permissions: string[];
+  login: (credentials: { username: string; password: string }) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   fetchMe: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
-  updatePreferences: (prefs: Partial<UserPreferences>) => Promise<void>;
 }
 
-// 2. Khởi tạo Store
 export const useAuthStore = create<AuthState>((set, get) => ({
-  // Initial State
   user: null,
   isAuthenticated: !!localStorage.getItem('access_token'),
   isLoading: false,
   permissions: [],
 
-  // --- ACTION: LOGIN ---
+  // --- ACTION: LOGIN (DÙNG AXIOS SẠCH) ---
   login: async ({ username, password }) => {
     set({ isLoading: true });
-    try {
-      // FastAPI OAuth2PasswordRequestForm yêu cầu form-urlencoded
-      const formData = new URLSearchParams();
-      formData.append('username', username);
-      formData.append('password', password);
+    
+    // 1. Xóa sạch token cũ để tránh rủi ro
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
 
-      const response = await axiosClient.post<LoginResponse>('/auth/login', formData, {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+    try {
+      // 2. Chuẩn bị Form Data (OAuth2 Standard)
+      const formData = new URLSearchParams();
+      formData.append('username', (username || '').trim());
+      formData.append('password', (password || '').trim());
+      formData.append('grant_type', 'password'); // Thêm grant_type để đảm bảo chuẩn OAuth2
+
+      // 3. GỌI TRỰC TIẾP AXIOS (Bỏ qua Interceptor của axiosClient)
+      // [FIX] Chuyển formData sang string và set header thủ công để đảm bảo backend nhận đúng format
+      const response = await axios.create().post<LoginResponse>('/api/v1/auth/login', formData.toString(), {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded'
+        }
       });
 
-      const { access_token, refresh_token, user } = response.data;
+      const { access_token, refresh_token } = response.data;
 
-      // Lưu Token
+      // 4. Lưu Token mới
       localStorage.setItem('access_token', access_token);
       localStorage.setItem('refresh_token', refresh_token);
 
-      // Nếu API trả về luôn user, set luôn để đỡ phải gọi fetchMe
-      if (user) {
-        // Tái sử dụng logic tính toán quyền trong fetchMe (gọi nội bộ hoặc copy logic)
-        // Ở đây ta set tạm, sau đó gọi fetchMe để đảm bảo đồng bộ logic permission
-        set({ isAuthenticated: true });
-        await get().fetchMe(); 
-      } else {
-         set({ isAuthenticated: true });
-         await get().fetchMe();
-      }
+      set({ isAuthenticated: true });
+
+      // 5. Tải thông tin User (Lúc này mới dùng axiosClient vì đã có token)
+      await get().fetchMe();
 
       set({ isLoading: false });
       return { success: true };
 
-    } catch (error) {
+    } catch (error: any) {
       set({ isLoading: false, isAuthenticated: false });
       
-      const err = error as AxiosError<ApiErrorResponse>;
-      const data = err.response?.data;
-
-      // Trả về chi tiết lỗi để UI hiển thị (đặc biệt là Locked Account)
-      return { 
-        success: false, 
-        message: data?.message || "Đăng nhập thất bại",
-        locked_until: data?.locked_until // Quan trọng: Truyền thời gian mở khóa xuống UI
-      };
+      const msg = error.response?.data?.detail || "Tên đăng nhập hoặc mật khẩu không đúng";
+      console.error("Login Error Details:", error.response?.data || error);
+      
+      return { success: false, message: msg };
     }
   },
 
@@ -89,85 +71,42 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: () => {
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
-    localStorage.removeItem('user_preferences');
-    set({ 
-      user: null, 
-      isAuthenticated: false, 
-      permissions: [] 
-    });
-    // Redirect sẽ được xử lý ở tầng View hoặc Interceptor
+    set({ user: null, isAuthenticated: false, permissions: [] });
     window.location.href = '/login';
   },
 
-  // --- ACTION: FETCH USER PROFILE & FLATTEN PERMISSIONS ---
+  // --- ACTION: FETCH ME (Vẫn dùng axiosClient để tận dụng Interceptor gửi token) ---
   fetchMe: async () => {
     try {
-      // Không set loading=true ở đây để tránh flicker màn hình khi F5
-      const response = await axiosClient.get<User>('/auth/me'); // Hoặc /users/me tùy route backend
+      const response = await axiosClient.get<User>('/auth/me');
       const userData = response.data;
-
-      // Logic: Làm phẳng (Flatten) mảng Permissions từ Roles
-      // Input: User -> Roles[] -> Permissions[]
-      // Output: String[] (['users:view', 'production:create'])
-      const flattenedPermissions = new Set<string>();
-
+      
+      // Logic làm phẳng quyền (Flatten Permissions)
+      const perms = new Set<string>();
+      if (userData.is_superuser) perms.add('all');
+      
       if (userData.roles) {
-        userData.roles.forEach(role => {
-          role.permissions.forEach(p => {
-            if (p.name) flattenedPermissions.add(p.name);
-          });
+        userData.roles.forEach((r: any) => {
+           if (r.permissions) {
+             r.permissions.forEach((p: any) => perms.add(typeof p === 'string' ? p : p.code));
+           }
         });
       }
-
-      // Logic: Superuser luôn có quyền tối cao
-      if (userData.is_superuser) {
-        flattenedPermissions.add('sys:admin_access');
-      }
-
-      // Logic: Cập nhật Preferences vào LocalStorage để đọc nhanh (nếu cần)
-      if (userData.preferences) {
-        localStorage.setItem('user_preferences', JSON.stringify(userData.preferences));
-      }
-
+      
       set({ 
         user: userData, 
-        permissions: Array.from(flattenedPermissions),
+        permissions: Array.from(perms),
         isAuthenticated: true 
       });
-
     } catch (error) {
-      console.error("Lỗi tải thông tin user:", error);
-      // Nếu token lỗi, interceptor đã lo logout. 
-      // Ở đây chỉ handle trường hợp mạng lỗi nhẹ.
+      console.error("Fetch profile failed:", error);
+      // Không logout ở đây để tránh lặp vô tận, để interceptor lo
     }
   },
 
-  // --- HELPER: CHECK PERMISSION ---
-  hasPermission: (requiredPerm: string) => {
+  hasPermission: (perm: string) => {
     const { permissions, user } = get();
-    if (!user) return false;
-    if (user.is_superuser) return true; // Admin chấp hết
-    return permissions.includes(requiredPerm);
-  },
-
-  // --- ACTION: UPDATE PREFERENCES (Optimistic UI) ---
-  updatePreferences: async (newPrefs) => {
-    const { user } = get();
-    if (!user) return;
-
-    // 1. Cập nhật State ngay lập tức (Optimistic)
-    const updatedUser = { 
-      ...user, 
-      preferences: { ...user.preferences, ...newPrefs } 
-    };
-    set({ user: updatedUser });
-
-    try {
-      // 2. Gọi API lưu xuống DB
-      await axiosClient.patch('/users/me/preferences', newPrefs);
-    } catch (error) {
-      // 3. Nếu lỗi, revert lại state cũ (có thể implement nếu cần thiết)
-      console.error("Lỗi đồng bộ preferences:", error);
-    }
+    if (user?.is_superuser) return true;
+    return permissions.includes(perm);
   }
 }));

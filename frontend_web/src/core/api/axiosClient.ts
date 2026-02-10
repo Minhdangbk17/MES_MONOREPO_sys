@@ -4,7 +4,8 @@ import axios, {
   InternalAxiosRequestConfig,
   AxiosRequestConfig 
 } from 'axios';
-import { ApiErrorResponse, LoginResponse } from '../../types/api';
+import { ApiErrorResponse } from '../../types/api';
+import { LoginResponse } from '../../types/auth';
 
 // Mở rộng Config để thêm cờ _retry (tránh lặp vô tận)
 interface CustomAxiosRequestConfig extends InternalAxiosRequestConfig {
@@ -93,6 +94,12 @@ axiosClient.interceptors.response.use(
     // B. Xử lý Lỗi 401 (Unauthorized) - Token Hết Hạn
     if (status === 401 && !originalRequest._retry) {
       
+      // [FIX] Nếu lỗi 401 xảy ra tại endpoint login, trả về lỗi ngay lập tức
+      // (Không thử refresh token vì đây là lỗi sai mật khẩu/tài khoản)
+      if (originalRequest.url?.includes('/auth/login')) {
+        return Promise.reject(error);
+      }
+
       // Nếu đang trong quá trình refresh, đưa request này vào hàng đợi
       if (isRefreshing) {
         return new Promise<string>((resolve, reject) => {

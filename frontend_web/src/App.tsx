@@ -10,29 +10,27 @@ import AuthLayout from './layouts/AuthLayout';
 import AdminLayout from './layouts/AdminLayout';
 
 // 2. Import Features Pages
-// (Đảm bảo đường dẫn import đúng với cấu trúc thư mục bạn đã tạo)
 import Login from './features/auth/pages/Login';
 import UserManagementPage from './features/users/pages/UserManagementPage';
-import PermissionMatrix from './features/rbac/components/PermissionMatrix'; // Hoặc bọc trong Page wrapper
+import PermissionMatrix from './features/rbac/components/PermissionMatrix';
 import AuditLogViewer from './features/audit/pages/AuditLogViewer';
+
+// --- IMPORT MODULE MỚI: THIẾT KẾ SẢN XUẤT ---
+import { DesignListPage } from './features/production_design/pages/DesignListPage';
+import { DesignDetailPage } from './features/production_design/pages/DesignDetailPage';
 
 // 3. Cấu hình QueryClient (Global Cache Settings)
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Dữ liệu được coi là "tươi" trong 1 phút. Sau 1 phút nếu user quay lại tab, nó sẽ fetch lại.
-      staleTime: 1000 * 60 * 1, 
-      
-      // Không tự động fetch lại khi cửa sổ trình duyệt focus (để tránh spam API trong môi trường Dev)
+      staleTime: 1000 * 60 * 1, // 1 phút
       refetchOnWindowFocus: false,
-      
-      // Thử lại 1 lần nếu API lỗi (mạng chập chờn) trước khi báo lỗi hẳn
       retry: 1, 
     },
   },
 });
 
-// 4. Placeholder cho trang Dashboard (Nếu chưa làm)
+// 4. Placeholder cho trang Dashboard
 const DashboardPlaceholder = () => (
   <div className="p-4">
     <h2 className="text-2xl font-bold mb-4">Bảng điều khiển sản xuất (OEE)</h2>
@@ -72,13 +70,15 @@ function App() {
               {/* Module: Quản lý nhân sự */}
               <Route path="/users" element={<UserManagementPage />} />
 
+              {/* Module: Thiết kế sản xuất (NEW) */}
+              <Route path="/production-designs" element={<DesignListPage />} />
+              <Route path="/production-designs/:id" element={<DesignDetailPage />} />
+
               {/* Module: Phân quyền RBAC */}
-              {/* Lưu ý: Component PermissionMatrix nên được bọc trong một container có padding đẹp */}
               <Route 
                 path="/rbac" 
                 element={
                   <div className="space-y-6">
-                    {/* Có thể thêm PageHeader ở đây nếu chưa có trong component */}
                     <PermissionMatrix />
                   </div>
                 } 
@@ -87,19 +87,13 @@ function App() {
               {/* Module: Nhật ký truy vết */}
               <Route path="/audit-logs" element={<AuditLogViewer />} />
 
-              {/* Xử lý 404 bên trong Admin Layout (vẫn hiện Sidebar) */}
+              {/* Xử lý 404 bên trong Admin Layout */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
         </BrowserRouter>
 
-        {/* Toaster: Nơi hiển thị thông báo popup (Success/Error)
-          richColors: Tự động tô màu xanh/đỏ theo loại thông báo
-          position: Góc trên bên phải chuẩn UX
-        */}
         <Toaster richColors position="top-right" closeButton />
-        
-        {/* Devtools: Chỉ hiện khi chạy ở localhost để debug query */}
         <ReactQueryDevtools initialIsOpen={false} />
       </AuthProvider>
     </QueryClientProvider>

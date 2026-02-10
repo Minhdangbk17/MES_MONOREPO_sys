@@ -16,7 +16,7 @@ from app.modules.users.models import User, Role, Permission, AuditLog, UserPrefe
 # BẮT BUỘC: Import module auth để tạo bảng refresh_tokens
 # Loại bỏ try/except để đảm bảo Alembic không bỏ qua model này nếu có lỗi import
 from app.modules.auth.models import RefreshToken
-
+from app.modules.production_design.models import ProductionDesign, WarpYarn, WeftYarn, WarpSetup, WarpSizing, ReedHeddle, RawFabric, FinishedFabric
 # QUAN TRỌNG: Bạn cần import tất cả các model nghiệp vụ khác ở đây. 
 # Nếu không, Alembic sẽ tạo lệnh DROP TABLE cho các bảng này.
 try:
